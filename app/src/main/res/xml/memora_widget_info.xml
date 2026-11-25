@@ -1,0 +1,10 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="1"
+    android:description="@string/widget_speech"
+    android:initialLayout="@layout/memora_widget"
+    android:previewLayout="@layout/memora_widget"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

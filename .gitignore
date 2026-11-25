@@ -1,0 +1,27 @@
+# Android Studio
+*.iml
+.idea/
+.gradle/
+local.properties
+
+# Build
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Signing Key & Security
+*.jks
+*.keystore
+keystore.properties
+key.properties
+
+# Release Files
+*.apk
+*.aab
+.kotlin/
+/app/release/

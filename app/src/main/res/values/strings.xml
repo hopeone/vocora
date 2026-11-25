@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Memora</string>
+    <string name="widget_speech">Memora 음성 메모 추가</string>
+</resources>
