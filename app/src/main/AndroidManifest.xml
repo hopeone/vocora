@@ -31,7 +31,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".backup.BackupActivity" android:exported="false" />
+        <activity
+            android:name=".backup.BackupActivity"
+            android:enabled="${driveBackupEnabled}"
+            android:exported="false" />
         <activity-alias android:name=".WidgetEntry" android:targetActivity=".MainActivity"
             android:exported="false" />
         <receiver android:name=".widget.MemoraWidget" android:exported="false">

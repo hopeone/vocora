@@ -45,7 +45,7 @@ fun MemoScreen(
     dao: MemoDao,
     widgetSpeechPending: Boolean,
     onWidgetSpeechHandled: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: (() -> Unit)?
 ) {
     val context = LocalContext.current
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
@@ -172,8 +172,10 @@ fun MemoScreen(
                     FilledTonalIconButton(onClick = { openEditor() }) {
                         Icon(painterResource(R.drawable.ic_add), "키보드로 메모 추가")
                     }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(painterResource(R.drawable.ic_settings), "설정")
+                    if (onOpenSettings != null) {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(painterResource(R.drawable.ic_settings), "설정")
+                        }
                     }
                 }
                 OutlinedTextField(

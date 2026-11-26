@@ -27,7 +27,9 @@ class MainActivity : ComponentActivity() {
                     dao,
                     widgetSpeechPending = widgetSpeechPending.value,
                     onWidgetSpeechHandled = { widgetSpeechPending.value = false },
-                    onOpenSettings = { startActivity(Intent(this, BackupActivity::class.java)) }
+                    onOpenSettings = if (BuildConfig.DRIVE_BACKUP_ENABLED) {
+                        { startActivity(Intent(this, BackupActivity::class.java)) }
+                    } else null
                 )
             }
         }

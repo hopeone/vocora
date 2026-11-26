@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Google 계정 및 Drive 백업을 다시 제공할 때 true로 변경합니다.
+val driveBackupEnabled = false
+
 android {
     namespace = "com.hopeone.memora"
     compileSdk {
@@ -14,8 +17,17 @@ android {
         applicationId = "com.hopeone.memora"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1"
+        // ===== 버전 변경 이력 =====
+// v1.3 (4) - 날짜
+// - 구글 동기화 기능 디서블
+// - 기기명 설정 기능 추가
+//
+// =========================
+
+        versionCode = 4
+        versionName = "1.3"
+               buildConfigField("boolean", "DRIVE_BACKUP_ENABLED", driveBackupEnabled.toString())
+        manifestPlaceholders["driveBackupEnabled"] = driveBackupEnabled.toString()
         resValue("string", "google_web_client_id", providers.gradleProperty("memoraGoogleWebClientId").orElse("").get())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -35,6 +47,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
         resValues = true
     }
 }
