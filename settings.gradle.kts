@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Memora"
+rootProject.name = "vocora"
 include(":app")

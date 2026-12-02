@@ -1,8 +1,8 @@
-# Memora (메모라)
+# Vocora (보코라)
 
 **생각나는 순간, 말하고 기록하세요.**
 
-Memora는 음성인식을 통해 생각이나 할 일을 빠르고 간편하게 기록할 수 있는 안드로이드 메모 애플리케이션입니다.
+Vocora는 음성인식을 통해 생각이나 할 일을 빠르고 간편하게 기록할 수 있는 안드로이드 메모 애플리케이션입니다.
 
 복잡한 카테고리와 불필요한 기능을 줄이고, 기록과 관리에 집중할 수 있도록 개발했습니다.
 
@@ -26,16 +26,16 @@ Memora는 음성인식을 통해 생각이나 할 일을 빠르고 간편하게 
 
 ## 다운로드
 
-최신 버전은 GitHub Releases에서 다운로드할 수 있습니다.
+최신 버전은 [Vocora GitHub Releases](https://github.com/hopeone/vocora/releases)에서 다운로드할 수 있습니다.
 
 ## 개발 목적
 
 메모를 작성하는 과정은 간단해야 합니다.
 
-일상에서 떠오르는 아이디어, 장보기 목록, 업무 및 할 일을 빠르게 기록하고 관리할 수 있도록 Memora를 개발했습니다.
+일상에서 떠오르는 아이디어, 장보기 목록, 업무 및 할 일을 빠르게 기록하고 관리할 수 있도록 Vocora를 개발했습니다.
 
 ---
 
-**Memora — Remember what matters.**
+**Vocora — Remember what matters.**
 
 Developed by Olli

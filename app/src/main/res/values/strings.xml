@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">Memora</string>
-    <string name="widget_speech">Memora 음성 메모 추가</string>
+    <string name="app_name">보코라(Vocora)</string>
+    <string name="widget_speech">보코라(Vocora) 음성 메모 추가</string>
 </resources>

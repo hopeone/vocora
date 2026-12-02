@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -6,6 +8,13 @@ plugins {
 
 // Google 계정 및 Drive 백업을 다시 제공할 때 true로 변경합니다.
 val driveBackupEnabled = false
+
+// 릴리스 서명 정보는 Git에서 제외한 로컬 파일에서 읽습니다.
+val releaseSigningProperties = providers.fileContents(
+    rootProject.layout.projectDirectory.file("keystore.properties")
+).asText.orNull?.let { contents ->
+    Properties().apply { load(contents.reader()) }
+}
 
 android {
     namespace = "com.hopeone.memora"
@@ -24,8 +33,8 @@ android {
 //
 // =========================
 
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 6
+        versionName = "1.5"
                buildConfigField("boolean", "DRIVE_BACKUP_ENABLED", driveBackupEnabled.toString())
         manifestPlaceholders["driveBackupEnabled"] = driveBackupEnabled.toString()
         resValue("string", "google_web_client_id", providers.gradleProperty("memoraGoogleWebClientId").orElse("").get())
@@ -33,11 +42,26 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val localReleaseSigning = releaseSigningProperties?.let { properties ->
+        fun requiredProperty(name: String): String =
+            requireNotNull(properties.getProperty(name)?.takeIf { it.isNotBlank() }) {
+                "keystore.properties에 ${name} 항목을 입력해 주세요."
+            }
+
+        signingConfigs.create("release") {
+            storeFile = rootProject.file(requiredProperty("storeFile"))
+            storePassword = requiredProperty("storePassword")
+            keyAlias = requiredProperty("keyAlias")
+            keyPassword = requiredProperty("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = localReleaseSigning
+            // 패키지 범위 R8 최적화로 인한 AndroidX 초기화 오류를 방지합니다.
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
         }
     }
@@ -49,6 +73,22 @@ android {
         compose = true
         buildConfig = true
         resValues = true
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val releaseApk = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.APK)
+        val exportReleaseApk = tasks.register<Sync>("exportReleaseApk") {
+            from(releaseApk) {
+                include("*.apk")
+                rename { "vocora.apk" }
+            }
+            into(layout.buildDirectory.dir("outputs/distribution/release"))
+        }
+        tasks.matching { it.name == "assembleRelease" }.configureEach {
+            finalizedBy(exportReleaseApk)
+        }
     }
 }
 
