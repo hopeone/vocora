@@ -28,6 +28,12 @@ Vocora는 음성인식을 통해 생각이나 할 일을 빠르고 간편하게 
 
 최신 버전은 [Vocora GitHub Releases](https://github.com/hopeone/vocora/releases)에서 다운로드할 수 있습니다.
 
+앱 설정에서 GitHub 업데이트를 확인할 수 있습니다. 저장소가 비공개이면 접근 권한이 있는 계정으로 브라우저에서 릴리스를 확인해야 합니다. GitHub 릴리스 태그는 `v1.6`처럼 지정하고 서명된 APK를 `vocora.apk`로 첨부합니다.
+
+Google Play에 제출할 빌드는 `gradlew.bat :app:bundleRelease -PplayDistribution=true`로 생성합니다. 이 빌드의 업데이트 버튼은 Play 스토어를 열며 APK 설치 권한을 포함하지 않습니다.
+
+Google Drive에 연결하려면 Google Cloud의 **Google Auth Platform → 클라이언트**에서 `com.hopeone.memora`와 설치 APK의 SHA-1을 사용하는 Android OAuth 클라이언트를 설정하고, 같은 프로젝트의 **API 및 서비스 → 라이브러리**에서 Google Drive API를 사용 설정합니다. OAuth 앱이 테스트 중이면 **대상**에서 테스트 계정을 추가합니다. Play 배포본은 Play App Signing의 앱 서명 키 SHA-1을 사용합니다. Drive 연결은 기기의 Google 계정을 선택한 뒤 Drive 권한만 요청합니다.
+
 ## 개발 목적
 
 메모를 작성하는 과정은 간단해야 합니다.

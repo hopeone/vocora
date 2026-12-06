@@ -13,7 +13,27 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class DriveSnapshot(val id: String, val createdAt: Long)
+internal data class DriveSnapshot(val id: String, val createdAt: Long, val info: BackupInfo?)
+
+internal data class BackupInfo(val deviceName: String, val deviceModel: String, val memoCount: Int, val appVersion: String) {
+    fun toJson() = JSONObject()
+        .put("deviceName", deviceName)
+        .put("deviceModel", deviceModel)
+        .put("memoCount", memoCount)
+        .put("appVersion", appVersion)
+
+    companion object {
+        fun fromDescription(description: String): BackupInfo? = runCatching {
+            val json = JSONObject(description)
+            BackupInfo(
+                json.getString("deviceName"),
+                json.getString("deviceModel"),
+                json.getInt("memoCount"),
+                json.getString("appVersion")
+            )
+        }.getOrNull()
+    }
+}
 
 internal class DriveRequestException(val status: Int) : IOException("Drive HTTP $status")
 
@@ -23,7 +43,7 @@ internal class DriveBackup(private val accessToken: String) {
         val query = Uri.Builder()
             .appendQueryParameter("spaces", "appDataFolder")
             .appendQueryParameter("q", "name = '$FILE_NAME' and trashed = false")
-            .appendQueryParameter("fields", "files(id,createdTime)")
+            .appendQueryParameter("fields", "files(id,createdTime,description)")
             .appendQueryParameter("orderBy", "createdTime desc")
             .appendQueryParameter("pageSize", "20")
             .build().encodedQuery
@@ -33,19 +53,21 @@ internal class DriveBackup(private val accessToken: String) {
     }
 
     /** 새 스냅샷을 추가해 이미 저장된 백업 파일을 덮어쓰지 않는다. */
-    suspend fun upload(memos: List<Memo>): DriveSnapshot = withContext(Dispatchers.IO) {
+    suspend fun upload(memos: List<Memo>, info: BackupInfo): DriveSnapshot = withContext(Dispatchers.IO) {
         val json = BackupFormat.encode(memos)
         require(json.size <= MAX_BYTES)
         val metadata = JSONObject()
             .put("name", FILE_NAME)
             .put("mimeType", "application/json")
+            // 파일 본문을 내려받지 않고 복원 목록에 기기와 백업 정보를 표시합니다.
+            .put("description", info.toJson().toString())
             .put("parents", JSONArray().put("appDataFolder"))
         val boundary = UUID.randomUUID().toString()
         val header = ("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n" +
             "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n").toByteArray()
         val footer = "\r\n--$boundary--\r\n".toByteArray()
         val response = request(
-            url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,createdTime",
+            url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,createdTime,description",
             contentType = "multipart/related; boundary=$boundary",
             body = header + json + footer
         )
@@ -59,7 +81,8 @@ internal class DriveBackup(private val accessToken: String) {
 
     private fun parseSnapshot(value: JSONObject) = DriveSnapshot(
         value.getString("id"),
-        Instant.parse(value.getString("createdTime")).toEpochMilli()
+        Instant.parse(value.getString("createdTime")).toEpochMilli(),
+        BackupInfo.fromDescription(value.optString("description"))
     )
 
     private fun request(url: String, contentType: String? = null, body: ByteArray? = null): String {

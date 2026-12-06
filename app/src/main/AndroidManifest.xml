@@ -33,7 +33,6 @@
         </activity>
         <activity
             android:name=".backup.BackupActivity"
-            android:enabled="${driveBackupEnabled}"
             android:exported="false" />
         <activity-alias android:name=".WidgetEntry" android:targetActivity=".MainActivity"
             android:exported="false" />

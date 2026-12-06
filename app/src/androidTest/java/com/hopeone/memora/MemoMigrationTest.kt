@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hopeone.memora.backup.BackupFormat
+import com.hopeone.memora.backup.BackupInfo
 import com.hopeone.memora.data.Memo
 import com.hopeone.memora.data.MemoDatabase
 import java.util.UUID
@@ -66,6 +67,13 @@ class MemoMigrationTest {
         val duplicate = Memo(content = "메모")
         val encoded = BackupFormat.encode(listOf(duplicate, duplicate)).decodeToString()
         assertThrows(IllegalArgumentException::class.java) { BackupFormat.decode(encoded) }
+    }
+
+    @Test
+    fun backupDetailsRoundTripAndAllowOlderSnapshots() {
+        val info = BackupInfo("테스트 휴대폰", "SM-S908N", 2, "1.6")
+        assertEquals(info, BackupInfo.fromDescription(info.toJson().toString()))
+        assertNull(BackupInfo.fromDescription(""))
     }
 
     private inline fun withDatabase(context: Context, name: String, block: (MemoDatabase) -> Unit) {

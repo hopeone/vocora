@@ -6,8 +6,8 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// Google 계정 및 Drive 백업을 다시 제공할 때 true로 변경합니다.
-val driveBackupEnabled = false
+// Google Play 제출 빌드는 -PplayDistribution=true로 빌드해 Play 스토어 업데이트만 제공합니다.
+val playDistribution = providers.gradleProperty("playDistribution").map(String::toBoolean).orElse(false)
 
 // 릴리스 서명 정보는 Git에서 제외한 로컬 파일에서 읽습니다.
 val releaseSigningProperties = providers.fileContents(
@@ -33,10 +33,10 @@ android {
 //
 // =========================
 
-        versionCode = 6
-        versionName = "1.5"
-               buildConfigField("boolean", "DRIVE_BACKUP_ENABLED", driveBackupEnabled.toString())
-        manifestPlaceholders["driveBackupEnabled"] = driveBackupEnabled.toString()
+        versionCode = 8
+        versionName = "1.7"
+        buildConfigField("boolean", "PLAY_DISTRIBUTION", playDistribution.get().toString())
+        // 로그인에 사용하는 웹 OAuth 클라이언트 ID는 로컬 Gradle 속성으로 지정합니다.
         resValue("string", "google_web_client_id", providers.gradleProperty("memoraGoogleWebClientId").orElse("").get())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -64,6 +64,10 @@ android {
                 enable = false
             }
         }
+    }
+    if (!playDistribution.get()) {
+        // APK 직접 설치 권한과 파일 공유는 GitHub 릴리스 빌드에만 포함합니다.
+        sourceSets.getByName("release").manifest.srcFile("src/github/AndroidManifest.xml")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

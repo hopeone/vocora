@@ -1,6 +1,8 @@
 package com.hopeone.memora.backup
 
+import android.accounts.AccountManager
 import android.app.Activity
+import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
@@ -17,10 +19,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.hopeone.memora.R
+import com.hopeone.memora.BuildConfig
 import com.hopeone.memora.data.MemoDao
 import com.hopeone.memora.data.MemoDatabase
 import com.hopeone.memora.ui.theme.MemoraTheme
@@ -44,6 +45,7 @@ class BackupActivity : ComponentActivity() {
 }
 
 private enum class DriveAction(val failure: String) {
+    Connect("Google Drive에 연결하지 못했습니다."),
     Refresh("마지막 백업 시각을 확인하지 못했습니다."),
     Backup("백업에 실패했습니다."),
     Browse("복원할 백업을 불러오지 못했습니다."),
@@ -58,37 +60,58 @@ private fun BackupSettings(
     prefs: android.content.SharedPreferences,
     onBack: () -> Unit
 ) {
-    val clientId = stringResource(R.string.google_web_client_id)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val deviceModel = Build.MODEL.ifBlank { "알 수 없는 모델" }
+    // 기기 이름은 계정 연결 해제와 무관하게 이 기기에 저장합니다.
+    var deviceName by remember { mutableStateOf(prefs.getString("deviceName", null) ?: deviceModel) }
+    var deviceNameDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    var update by remember { mutableStateOf<ReleaseUpdate?>(null) }
+    var releaseAccessRequired by rememberSaveable { mutableStateOf(false) }
+    var updateMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var email by remember { mutableStateOf(prefs.getString("account", null)) }
     var lastBackup by remember { mutableLongStateOf(prefs.getLong("lastBackup", 0)) }
     var busy by remember { mutableStateOf(false) }
     var pending by rememberSaveable { mutableStateOf<DriveAction?>(null) }
+    var connectingEmail by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosingAccount by rememberSaveable { mutableStateOf(false) }
     var restoreId by rememberSaveable { mutableStateOf<String?>(null) }
     var snapshots by remember { mutableStateOf<List<DriveSnapshot>?>(null) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
-    val running = busy || pending != null
+    val running = busy || pending != null || choosingAccount
 
     fun updateLastBackup(value: Long) {
         lastBackup = value
         prefs.edit().putLong("lastBackup", value).apply()
     }
 
-    fun failure(action: DriveAction, error: Exception) {
+    fun reportFailure(stage: String, summary: String, error: Exception) {
         val detail = (error as? DriveRequestException)?.let {
             when (it.status) {
-                401, 403 -> " Google 계정 권한과 Drive API 설정을 확인해 주세요."
+                401, 403 -> " 인증 초기화 후 계정을 다시 연결해 주세요. 문제가 계속되면 Drive API 설정을 확인해 주세요."
                 404 -> " 해당 백업을 찾을 수 없습니다."
                 429 -> " 잠시 후 다시 시도해 주세요."
                 else -> ""
             }
-        } ?: ""
-        message = action.failure + detail
+        } ?: if (error is com.google.android.gms.common.api.ApiException) {
+            val guidance = when (error.statusCode) {
+                7 -> " 네트워크 연결을 확인해 주세요."
+                8 -> " Google Play 서비스 내부 오류입니다. 반복되면 Android OAuth 클라이언트와 Drive API 설정을 확인해 주세요."
+                10 -> " Google Cloud의 Android OAuth 패키지명과 릴리스 서명 SHA-1을 확인해 주세요."
+                13, 16 -> " Google Play 서비스에서 권한 요청을 완료하지 못했습니다."
+                else -> " Google 계정과 앱의 OAuth 설정을 확인해 주세요."
+            }
+            " Google 오류 코드 ${error.statusCode}.$guidance"
+        } else ""
+        val code = (error as? com.google.android.gms.common.api.ApiException)?.statusCode
+            ?: (error as? DriveRequestException)?.status
+        android.util.Log.w("VocoraAuth", "stage=$stage type=${error.javaClass.simpleName} code=$code")
+        message = summary + detail
     }
 
     suspend fun execute(action: DriveAction, result: com.google.android.gms.auth.api.identity.AuthorizationResult) {
         val token = result.accessToken
-        if (token.isNullOrBlank() || GoogleBackupAccount.DRIVE_SCOPE !in result.grantedScopes) {
+        if (token.isNullOrBlank() || GoogleBackupAccount.DRIVE_SCOPE !in result.grantedScopes.orEmpty()) {
             message = "Google Drive 접근을 허용해 주세요."
             return
         }
@@ -101,11 +124,19 @@ private fun BackupSettings(
                         message = "백업할 메모가 없습니다."
                         return
                     }
-                    updateLastBackup(drive.upload(memos).createdAt)
+                    val info = BackupInfo(deviceName, deviceModel, memos.size, BuildConfig.VERSION_NAME)
+                    updateLastBackup(drive.upload(memos, info).createdAt)
                     message = "메모 ${memos.size}개를 백업했습니다."
                 }
-                DriveAction.Refresh, DriveAction.Browse -> {
+                DriveAction.Connect, DriveAction.Refresh, DriveAction.Browse -> {
                     val files = drive.list()
+                    // Drive 조회가 성공한 뒤에만 계정을 연결 상태로 저장합니다.
+                    if (action == DriveAction.Connect) {
+                        val selected = checkNotNull(connectingEmail)
+                        prefs.edit().putString("account", selected).apply()
+                        email = selected
+                        message = "Google Drive에 연결했습니다."
+                    }
                     updateLastBackup(files.firstOrNull()?.createdAt ?: 0)
                     if (action == DriveAction.Browse) {
                         if (files.isEmpty()) message = "이 계정에서 저장된 백업을 찾지 못했습니다."
@@ -120,7 +151,7 @@ private fun BackupSettings(
                 }
             }
         } catch (error: DriveRequestException) {
-            if (error.status == 401) {
+            if (error.status == 401 || error.status == 403) {
                 try {
                     google.clearToken(token)
                 } catch (cancelled: CancellationException) {
@@ -137,21 +168,23 @@ private fun BackupSettings(
         val action = pending ?: return@rememberLauncherForActivityResult
         pending = null
         val data = response.data
-        if (response.resultCode != Activity.RESULT_OK || data == null) {
-            restoreId = null
-            message = "Google Drive 권한 요청을 완료하지 않았습니다."
-            return@rememberLauncherForActivityResult
-        }
         busy = true
         scope.launch {
             try {
-                execute(action, google.readResult(data))
+                // RESULT_CANCELED에도 Google 오류 코드가 담길 수 있으므로 응답을 먼저 해석합니다.
+                val result = data?.let(google::readResult)
+                if (response.resultCode == Activity.RESULT_OK && result != null) execute(action, result)
+                else {
+                    android.util.Log.w("VocoraAuth", "stage=consent result=${response.resultCode} hasData=${data != null}")
+                    message = "Google Drive 권한 승인 응답을 받지 못했습니다."
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                failure(action, error)
+                reportFailure("consent.${action.name}", action.failure, error)
             } finally {
                 restoreId = null
+                connectingEmail = null
                 busy = false
             }
         }
@@ -171,9 +204,31 @@ private fun BackupSettings(
             throw cancelled
         } catch (error: Exception) {
             pending = null
-            failure(action, error)
+            reportFailure("request.${action.name}", action.failure, error)
         } finally {
-            if (pending == null) restoreId = null
+            if (pending == null) {
+                restoreId = null
+                connectingEmail = null
+            }
+        }
+    }
+
+    val accountPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { response ->
+        choosingAccount = false
+        val selected = response.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+        if (response.resultCode != Activity.RESULT_OK || selected.isNullOrBlank()) {
+            android.util.Log.w("VocoraAuth", "stage=accountPicker result=${response.resultCode} hasAccount=${!selected.isNullOrBlank()}")
+            message = "Google 계정 선택을 완료하지 못했습니다. 기기에 Google 계정이 등록되어 있는지 확인해 주세요."
+        } else {
+            connectingEmail = selected
+            busy = true
+            scope.launch {
+                try {
+                    authorize(DriveAction.Connect, selected)
+                } finally {
+                    busy = false
+                }
+            }
         }
     }
 
@@ -191,6 +246,29 @@ private fun BackupSettings(
         }
     }
 
+    fun disconnect(reset: Boolean) {
+        val selectedEmail = email ?: return
+        if (running) return
+        busy = true
+        scope.launch {
+            try {
+                google.signOut(selectedEmail, reset)
+                message = if (reset) "인증 정보를 초기화했습니다. Google 계정을 다시 연결해 주세요." else "Google 계정 연결을 해제했습니다."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val stage = if (reset) "reset" else "disconnect"
+                reportFailure(stage, "앱의 연결 정보를 해제했습니다. Google 인증 작업은 완료하지 못했습니다.", error)
+            } finally {
+                prefs.edit().remove("account").remove("lastBackup").apply()
+                email = null
+                lastBackup = 0
+                snapshots = null
+                busy = false
+            }
+        }
+    }
+
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(24.dp),
@@ -198,51 +276,47 @@ private fun BackupSettings(
         ) {
             TextButton(onClick = onBack) { Text("뒤로") }
             Text("설정", style = MaterialTheme.typography.headlineMedium)
+            Text("현재 버전 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
+            OutlinedButton(enabled = !running, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        if (ReleaseUpdates.usesPlayStore(context)) ReleaseUpdates.openPlayStore(context)
+                        else {
+                            update = ReleaseUpdates.latest()
+                            if (update == null) updateMessage = "현재 최신 버전을 사용 중입니다."
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: ReleaseAccessException) {
+                        releaseAccessRequired = true
+                    } catch (_: Exception) {
+                        updateMessage = "업데이트를 확인하지 못했습니다. 연결 상태를 확인해 주세요."
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text("업데이트 확인") }
+            HorizontalDivider()
+            Text("기기 이름", style = MaterialTheme.typography.titleMedium)
+            TextButton(enabled = !running, onClick = { deviceNameDraft = deviceName }) { Text(deviceName) }
+            HorizontalDivider()
             Text("Google Drive 백업", style = MaterialTheme.typography.titleLarge)
-            if (clientId.isBlank()) {
-                Text("Google 로그인을 사용하려면 앱 빌드에 OAuth 클라이언트 ID 설정이 필요합니다.")
-            }
             val selectedEmail = email
             if (selectedEmail == null) {
-                Button(enabled = !running && clientId.isNotBlank(), onClick = {
-                    busy = true
-                    scope.launch {
-                        try {
-                            val selected = google.signIn(clientId)
-                            prefs.edit().putString("account", selected).remove("lastBackup").apply()
-                            email = selected
-                            lastBackup = 0
-                            authorize(DriveAction.Refresh, selected)
-                        } catch (_: GetCredentialCancellationException) {
-                            message = "Google 로그인이 취소되었습니다."
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            message = "Google 로그인에 실패했습니다. 계정과 앱의 OAuth 설정을 확인해 주세요."
-                        } finally {
-                            busy = false
-                        }
+                Button(enabled = !running, onClick = {
+                    try {
+                        choosingAccount = true
+                        accountPicker.launch(google.chooseAccount())
+                    } catch (error: Exception) {
+                        choosingAccount = false
+                        reportFailure("accountPicker", DriveAction.Connect.failure, error)
                     }
-                }) { Text("Google 계정 로그인") }
+                }) { Text("Google 계정 연결") }
             } else {
                 Text(selectedEmail, style = MaterialTheme.typography.bodyLarge)
-                TextButton(enabled = !running, onClick = {
-                    busy = true
-                    scope.launch {
-                        try {
-                            google.signOut()
-                            prefs.edit().clear().apply()
-                            email = null
-                            lastBackup = 0
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            message = "로그아웃에 실패했습니다. 다시 시도해 주세요."
-                        } finally {
-                            busy = false
-                        }
-                    }
-                }) { Text("로그아웃") }
+                TextButton(enabled = !running, onClick = { disconnect(false) }) { Text("연결 해제") }
+                TextButton(enabled = !running, onClick = { disconnect(true) }) { Text("인증 초기화") }
             }
             HorizontalDivider()
             Text(
@@ -254,15 +328,97 @@ private fun BackupSettings(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(enabled = !running && selectedEmail != null, onClick = { run(DriveAction.Backup) }) {
-                    Text("지금 백업")
+                    Text("백업 만들기")
                 }
                 OutlinedButton(enabled = !running && selectedEmail != null, onClick = { run(DriveAction.Browse) }) {
-                    Text("복원")
+                    Text("백업에서 복원")
                 }
             }
             Text("백업과 복원은 버튼을 눌렀을 때 실행됩니다.", style = MaterialTheme.typography.bodyMedium)
             if (running) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).size(24.dp))
         }
+    }
+
+    deviceNameDraft?.let { draft ->
+        val name = draft.trim()
+        AlertDialog(
+            onDismissRequest = { deviceNameDraft = null },
+            title = { Text("기기 이름") },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { deviceNameDraft = it },
+                    label = { Text("기기 이름") },
+                    singleLine = true,
+                    supportingText = { Text("백업 목록에 표시됩니다. 최대 40자까지 입력할 수 있습니다.") }
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = name.isNotEmpty() && name.length <= 40, onClick = {
+                    prefs.edit().putString("deviceName", name).apply()
+                    deviceName = name
+                    deviceNameDraft = null
+                }) { Text("저장") }
+            },
+            dismissButton = { TextButton(onClick = { deviceNameDraft = null }) { Text("취소") } }
+        )
+    }
+
+    update?.let { release ->
+        AlertDialog(
+            onDismissRequest = { update = null },
+            title = { Text("새 업데이트가 있습니다") },
+            text = { Text("${release.version} APK를 다운로드하고 Android 설치 화면에서 업데이트하시겠습니까?") },
+            confirmButton = {
+                Button(onClick = {
+                    if (!running) {
+                        busy = true
+                        scope.launch {
+                            try {
+                                if (ReleaseUpdates.install(context, release)) update = null
+
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                update = null
+                                updateMessage = "APK 다운로드 또는 설치 준비에 실패했습니다."
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                }, enabled = !running) { Text("업데이트") }
+            },
+            dismissButton = { TextButton(onClick = { update = null }) { Text("나중에") } }
+        )
+    }
+
+    if (releaseAccessRequired) {
+        AlertDialog(
+            onDismissRequest = { releaseAccessRequired = false },
+            title = { Text("GitHub 릴리스") },
+            text = { Text("앱에서 릴리스를 조회할 수 없습니다. 저장소 접근 권한이 있는 GitHub 계정으로 브라우저에서 확인해 주세요.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    releaseAccessRequired = false
+                    try {
+                        ReleaseUpdates.openReleases(context)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        updateMessage = "릴리스를 열 수 있는 브라우저를 찾지 못했습니다."
+                    }
+                }) { Text("릴리스 열기") }
+            },
+            dismissButton = { TextButton(onClick = { releaseAccessRequired = false }) { Text("취소") } }
+        )
+    }
+
+    updateMessage?.let { detail ->
+        AlertDialog(
+            onDismissRequest = { updateMessage = null },
+            title = { Text("업데이트") },
+            text = { Text(detail) },
+            confirmButton = { TextButton(onClick = { updateMessage = null }) { Text("확인") } }
+        )
     }
 
     snapshots?.let { files ->
@@ -294,12 +450,20 @@ private fun RestoreDialog(files: List<DriveSnapshot>, onDismiss: () -> Unit, onR
         title = { Text("메모를 복원할까요?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("선택한 백업에서 누락된 메모만 추가합니다. 기존 메모와 완료 상태는 그대로 유지됩니다.")
+                Text("기존 메모나 완료 상태를 덮어쓰지 않습니다. 선택한 백업에서 누락된 메모만 추가합니다.")
                 Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
                     files.forEach { snapshot ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = snapshot == selected, onClick = { selected = snapshot })
-                            Text(formatBackupDate(snapshot.createdAt))
+                            Column {
+                                val info = snapshot.info
+                                Text("${info?.deviceName ?: "기기 이름 없음"} (${formatBackupDate(snapshot.createdAt)})")
+                                Text(
+                                    if (info == null) "기기 정보가 없는 이전 백업"
+                                    else "${info.deviceModel} · 메모 ${info.memoCount}개 · 앱 ${info.appVersion}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                     }
                 }
@@ -310,4 +474,4 @@ private fun RestoreDialog(files: List<DriveSnapshot>, onDismiss: () -> Unit, onR
     )
 }
 
-private fun formatBackupDate(date: Long): String = DateFormat.format("yyyy.MM.dd HH:mm", date).toString()
+private fun formatBackupDate(date: Long): String = DateFormat.format("yyyy-MM-dd HH:mm", date).toString()

@@ -1,20 +1,18 @@
 package com.hopeone.memora.backup
 
 import android.accounts.Account
+import android.accounts.AccountManager
 import android.app.Activity
 import android.content.Intent
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -24,22 +22,31 @@ internal class GoogleBackupAccount(private val activity: Activity) {
     private val credentials = CredentialManager.create(activity)
     private val auth = Identity.getAuthorizationClient(activity)
 
-    suspend fun signIn(clientId: String): String {
-        val option = GetSignInWithGoogleOption.Builder(clientId).build()
-        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-        val credential = credentials.getCredential(activity, request).credential
-        check(credential is CustomCredential &&
-            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
-        return GoogleIdTokenCredential.createFrom(credential.data).id
-    }
+    // Drive 백업에는 로그인용 ID 토큰이 필요하지 않습니다. 기기 계정을 선택한 뒤 Drive 권한만 요청합니다.
+    fun chooseAccount(): Intent = AccountManager.newChooseAccountIntent(
+        null, null, arrayOf("com.google"), null, null, null, null
+    )
 
-    suspend fun signOut() = credentials.clearCredentialState(ClearCredentialStateRequest())
+    suspend fun signOut(email: String, reset: Boolean) {
+        try {
+            if (reset) {
+                // Drive 권한을 다시 요청할 수 있도록 선택된 계정의 앱 승인만 철회합니다.
+                auth.revokeAccess(RevokeAccessRequest.builder()
+                    .setAccount(Account(email, "com.google"))
+                    .setScopes(listOf(Scope(DRIVE_SCOPE)))
+                    .build()).awaitResult()
+            }
+        } finally {
+            credentials.clearCredentialState(ClearCredentialStateRequest())
+        }
+    }
 
     suspend fun authorize(email: String): AuthorizationResult =
         auth.authorize(
             AuthorizationRequest.builder()
                 .setAccount(Account(email, "com.google"))
                 .setRequestedScopes(listOf(Scope(DRIVE_SCOPE)))
+                .setOptOutIncludingGrantedScopes(true)
                 .build()
         ).awaitResult()
 
@@ -58,7 +65,11 @@ internal class GoogleBackupAccount(private val activity: Activity) {
 private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { continuation ->
     addOnCompleteListener { task ->
         when {
-            task.isCanceled -> continuation.cancel()
+            task.isCanceled -> continuation.resumeWithException(
+                com.google.android.gms.common.api.ApiException(
+                    com.google.android.gms.common.api.Status(com.google.android.gms.common.api.CommonStatusCodes.CANCELED)
+                )
+            )
             task.isSuccessful -> continuation.resume(task.result)
             else -> continuation.resumeWithException(task.exception ?: IllegalStateException("Google task failed"))
         }
