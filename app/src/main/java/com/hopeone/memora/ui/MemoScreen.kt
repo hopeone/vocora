@@ -1,6 +1,7 @@
 package com.hopeone.memora.ui
 
 import android.Manifest
+import androidx.compose.foundation.BorderStroke
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -63,6 +64,8 @@ fun MemoScreen(
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // 미리보기는 현재 세션에서만 사용하고 편집창에는 최종 결과만 전달한다.
+    var preview by remember { mutableStateOf("") }
     var speechState by remember { mutableStateOf(SpeechState.Idle) }
     var speechError by remember { mutableStateOf<String?>(null) }
     var permissionDenied by remember { mutableStateOf(false) }
@@ -76,8 +79,10 @@ fun MemoScreen(
     }
 
     fun startSpeech() {
+        preview = ""
         speechState = SpeechState.Listening
         speech.start(
+            onPartial = { preview = it },
             onProcessing = { speechState = SpeechState.Processing },
             onResult = {
                 speechState = SpeechState.Idle
@@ -250,7 +255,14 @@ fun MemoScreen(
             text = {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    Text(if (speechState == SpeechState.Listening) "메모할 내용을 말해 주세요." else "잠시만 기다려 주세요.")
+                    Text(
+                        preview.ifBlank {
+                            if (speechState == SpeechState.Listening) "메모할 내용을 말해 주세요."
+                            else "잠시만 기다려 주세요."
+                        },
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             },
             confirmButton = { TextButton(onClick = ::cancelSpeech) { Text("취소") } }
@@ -337,7 +349,11 @@ private fun CompletedHeading() {
 private fun MemoRow(memo: Memo, onEdit: () -> Unit, onToggle: () -> Unit, onDelete: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     val timestamp = remember(memo.createdAt) { DateFormat.format("yyyy.MM.dd HH:mm", memo.createdAt).toString() }
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
         Box {
             Row(
                 Modifier.fillMaxWidth().padding(start = 4.dp),
@@ -359,8 +375,10 @@ private fun MemoRow(memo: Memo, onEdit: () -> Unit, onToggle: () -> Unit, onDele
                 ) {
                     Text(memo.content.lineSequence().first(), style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (memo.completed) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurface,
                         textDecoration = if (memo.completed) TextDecoration.LineThrough else null)
-                    Text(timestamp, style = MaterialTheme.typography.bodySmall,
+                    Text(timestamp, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

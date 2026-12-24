@@ -8,18 +8,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF315648), onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCEEE4), onPrimaryContainer = Color(0xFF17382B),
-    background = Color(0xFFF7F8F6), onBackground = Color(0xFF171A18),
-    surface = Color.White, onSurface = Color(0xFF171A18),
-    surfaceContainerHigh = Color(0xFFEDF1ED),
-    onSurfaceVariant = Color(0xFF555E58), outline = Color(0xFF727D75),
-    outlineVariant = Color(0xFFDCE3DC),
-    secondary = Color(0xFF496255), tertiary = Color(0xFF41636B)
+    primary = PrimaryGreen, onPrimary = Surface,
+    primaryContainer = SoftSage, onPrimaryContainer = PrimaryGreen,
+    secondary = PrimaryGreen, onSecondary = Surface,
+    secondaryContainer = SoftSage, onSecondaryContainer = PrimaryGreen,
+    background = Background, onBackground = TextPrimary,
+    surface = Surface, onSurface = TextPrimary,
+    surfaceContainerHigh = SoftSage, surfaceVariant = SoftSage,
+    onSurfaceVariant = TextSecondary, outline = TextSecondary,
+    outlineVariant = Border, tertiary = PrimaryGreen
 )
 
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFAAD3BD), onPrimary = Color(0xFF15382A),
+    secondaryContainer = Color(0xFF284C3D), onSecondaryContainer = Color(0xFFD6F2E2),
     primaryContainer = Color(0xFF284C3D), onPrimaryContainer = Color(0xFFD6F2E2),
     background = Color(0xFF121714), onBackground = Color(0xFFE7EDE8),
     surface = Color(0xFF1B231F), onSurface = Color(0xFFE7EDE8),
@@ -34,6 +36,7 @@ private val DarkColors = darkColorScheme(
 fun MemoraTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        typography = VocoraTypography,
         content = content
     )
 }

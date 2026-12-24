@@ -321,7 +321,7 @@ private fun BackupSettings(
             HorizontalDivider()
             Text(
                 if (lastBackup == 0L) "마지막 백업 시각 확인 필요" else "마지막 백업  ${formatBackupDate(lastBackup)}",
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
             )
             TextButton(enabled = !running && selectedEmail != null, onClick = { run(DriveAction.Refresh) }) {
                 Text("백업 시각 확인")
@@ -457,7 +457,7 @@ private fun RestoreDialog(files: List<DriveSnapshot>, onDismiss: () -> Unit, onR
                             RadioButton(selected = snapshot == selected, onClick = { selected = snapshot })
                             Column {
                                 val info = snapshot.info
-                                Text("${info?.deviceName ?: "기기 이름 없음"} (${formatBackupDate(snapshot.createdAt)})")
+                                Text("${info?.deviceName ?: "기기 이름 없음"} (${formatBackupDate(snapshot.createdAt)})", style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
                                 Text(
                                     if (info == null) "기기 정보가 없는 이전 백업"
                                     else "${info.deviceModel} · 메모 ${info.memoCount}개 · 앱 ${info.appVersion}",

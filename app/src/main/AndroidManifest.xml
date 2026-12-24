@@ -34,7 +34,7 @@
         <activity
             android:name=".backup.BackupActivity"
             android:exported="false" />
-        <activity-alias android:name=".WidgetEntry" android:targetActivity=".MainActivity"
+        <activity-alias android:name="${applicationId}.WidgetEntry" android:targetActivity=".MainActivity"
             android:exported="false" />
         <receiver android:name=".widget.MemoraWidget" android:exported="false">
             <intent-filter>

@@ -11,7 +11,7 @@ import android.speech.SpeechRecognizer
 class KoreanSpeechRecognizer(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
 
-    fun start(onProcessing: () -> Unit, onResult: (String) -> Unit, onError: (String) -> Unit) {
+    fun start(onPartial: (String) -> Unit, onProcessing: () -> Unit, onResult: (String) -> Unit, onError: (String) -> Unit) {
         cancel()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             onError("이 기기에서 음성인식 서비스를 사용할 수 없습니다.")
@@ -26,7 +26,12 @@ class KoreanSpeechRecognizer(private val context: Context) {
                 override fun onBeginningOfSpeech() = Unit
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onPartialResults(partialResults: Bundle?) {
+                    // 취소된 세션의 중간 결과가 다음 메모에 나타나지 않도록 한다.
+                    if (recognizer !== session) return
+                    partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull { it.isNotBlank() }?.let(onPartial)
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
                 override fun onEndOfSpeech() {
@@ -49,6 +54,7 @@ class KoreanSpeechRecognizer(private val context: Context) {
             })
             session.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
             })
         } catch (_: SecurityException) {

@@ -9,7 +9,7 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
-
+graphify-out/
 # OS
 .DS_Store
 Thumbs.db
@@ -25,3 +25,7 @@ key.properties
 *.aab
 .kotlin/
 /app/release/
+
+# Codex 작업 지침
+AGENTS.md
+agents.md

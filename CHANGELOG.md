@@ -1,5 +1,13 @@
 # 변경 이력
 
+## 1.8 (빌드 9) — 2026-12-25
+
+- Color.kt, Theme.kt, MemoScreen.kt에서 세이지 그린 색상과 카드 테두리를 적용하고 완료 메모를 회색 취소선으로 구분했습니다.
+- Type.kt에 Pretendard 세 굵기를 등록하고 메모와 백업 화면(BackupActivity.kt)의 날짜·시간에 고정폭 숫자를 적용했습니다.
+- KoreanSpeechRecognizer.kt와 MemoScreen.kt에서 음성 인식 중간 결과를 미리 보여 주고 최종 결과만 편집창에 전달합니다.
+- app/build.gradle.kts에서 버전을 1.8(9)로 변경하고 디버그 앱을 별도 패키지(.debug)로 분리했습니다.
+- 디버그 strings.xml에 Vocora Dev 이름을 지정하고 AndroidManifest.xml의 위젯 연결과 ExampleInstrumentedTest.kt의 패키지 검사를 빌드별로 맞췄습니다.
+
 ## 1.7 (빌드 8) — 2026-12-06
 
 - Google Drive 백업과 복원을 다시 제공하고, 기기 이름과 모델, 백업 시각, 메모 개수, 앱 버전을 백업 목록에서 확인할 수 있도록 했습니다.

@@ -33,8 +33,8 @@ android {
 //
 // =========================
 
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.8"
         buildConfigField("boolean", "PLAY_DISTRIBUTION", playDistribution.get().toString())
         // 로그인에 사용하는 웹 OAuth 클라이언트 ID는 로컬 Gradle 속성으로 지정합니다.
         resValue("string", "google_web_client_id", providers.gradleProperty("memoraGoogleWebClientId").orElse("").get())
@@ -57,6 +57,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 실사용 앱과 설치 공간 및 로컬 데이터를 분리한다. 표시 이름은 src/debug에서 지정한다.
+            applicationIdSuffix = ".debug"
+        }
         release {
             signingConfig = localReleaseSigning
             // 패키지 범위 R8 최적화로 인한 AndroidX 초기화 오류를 방지합니다.
