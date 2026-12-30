@@ -31,7 +31,9 @@ jobs:
       - name: Set up Android command line tools
         uses: android-actions/setup-android@v4
       - name: Install Android SDK
-        run: sdkmanager 'platforms;android-37'
+        run: |
+          sdkmanager --list --channel=3 | grep -E 'platforms;android-' || true
+          sdkmanager --channel=3 'platforms;android-37'
       - name: Build debug and compile UI tests
         run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
       - name: Upload debug APK and unit test results
@@ -65,7 +67,9 @@ jobs:
       - name: Set up Android command line tools
         uses: android-actions/setup-android@v4
       - name: Install Android SDK
-        run: sdkmanager 'platforms;android-37'
+        run: |
+          sdkmanager --list --channel=3 | grep -E 'platforms;android-' || true
+          sdkmanager --channel=3 'platforms;android-37'
       - name: Prepare existing signing key
         env:
           KEYSTORE_B64: ${{ secrets.VOCORA_KEYSTORE_BASE64 }}
