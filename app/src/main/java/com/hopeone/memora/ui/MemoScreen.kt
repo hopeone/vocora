@@ -13,6 +13,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -21,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,6 +61,16 @@ fun MemoScreen(
     }
     val (activeMemos, completedMemos) = remember(visibleMemos) {
         visibleMemos.orEmpty().partition { !it.completed }
+    }
+    val listState = rememberLazyListState()
+    // 새 메모가 Room 목록에 실제 반영된 후에만 맨 위로 이동한다.
+    var pendingScrollKey by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingScrollKey, activeMemos) {
+        val key = pendingScrollKey ?: return@LaunchedEffect
+        if (activeMemos.any { it.backupKey == key }) {
+            listState.scrollToItem(0)
+            pendingScrollKey = null
+        }
     }
     val snackbar = remember { SnackbarHostState() }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -230,6 +242,8 @@ fun MemoScreen(
                         )
                     }
                     LazyColumn(
+                        state = listState,
+                        modifier = Modifier.testTag("memo-list"),
                         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 108.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -307,9 +321,17 @@ fun MemoScreen(
             onSave = {
                 val id = editingId
                 val trimmed = content.trim()
+                val newMemo = if (id == null) Memo(content = trimmed) else null
                 write(
-                    action = { if (id == null) dao.insert(Memo(content = trimmed)) else dao.edit(id, trimmed) },
-                    onSuccess = { draft = null }
+                    action = { if (newMemo != null) dao.insert(newMemo) else dao.edit(requireNotNull(id), trimmed) },
+                    onSuccess = {
+                        draft = null
+                        if (newMemo != null) {
+                            // 검색 조건에 가려지지 않도록 새 등록 시에만 검색을 초기화한다.
+                            query = ""
+                            pendingScrollKey = newMemo.backupKey
+                        }
+                    }
                 )
             }
         )

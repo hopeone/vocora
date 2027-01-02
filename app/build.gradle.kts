@@ -33,8 +33,8 @@ android {
 //
 // =========================
 
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.9"
         buildConfigField("boolean", "PLAY_DISTRIBUTION", playDistribution.get().toString())
         // 로그인에 사용하는 웹 OAuth 클라이언트 ID는 로컬 Gradle 속성으로 지정합니다.
         resValue("string", "google_web_client_id", providers.gradleProperty("memoraGoogleWebClientId").orElse("").get())

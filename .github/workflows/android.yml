@@ -1,0 +1,138 @@
+name: Vocora Android CI and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '기존 키로 서명하여 GitHub Release 게시 (main 전용)'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android command line tools
+        uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-37.0'
+      - name: Build debug and compile UI tests
+        run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+      - name: Upload debug APK and unit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vocora-debug
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+
+  release:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    concurrency:
+      group: vocora-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android command line tools
+        uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-37.0'
+      - name: Prepare existing signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.VOCORA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.VOCORA_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VOCORA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.VOCORA_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, base64
+          names = ('KEYSTORE_B64', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD')
+          if any(not os.environ.get(n) for n in names):
+              raise SystemExit('Vocora signing secrets are missing.')
+          os.umask(0o077)
+          key = pathlib.Path(os.environ['RUNNER_TEMP']) / 'vocora-signing.jks'
+          key.write_bytes(base64.b64decode(''.join(os.environ['KEYSTORE_B64'].split()), validate=True))
+          def escape(value):
+              return value.replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '\\r').replace('\t', '\\t').replace(' ', '\\ ')
+          properties = {'storeFile': str(key), 'storePassword': os.environ['STORE_PASSWORD'],
+                        'keyAlias': os.environ['KEY_ALIAS'], 'keyPassword': os.environ['KEY_PASSWORD']}
+          pathlib.Path('keystore.properties').write_text(
+              ''.join(k + '=' + escape(v) + '\n' for k, v in properties.items()), encoding='utf-8')
+          PY
+      - name: Build signed GitHub APK and Play AAB
+        env:
+          ORG_GRADLE_PROJECT_memoraGoogleWebClientId: ${{ secrets.VOCORA_GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          bash ./gradlew --no-daemon :app:assembleRelease
+          mkdir -p dist
+          cp app/build/outputs/distribution/release/vocora.apk dist/vocora.apk
+          bash ./gradlew --no-daemon :app:bundleRelease -PplayDistribution=true
+          cp app/build/outputs/bundle/release/app-release.aab dist/vocora.aab
+      - name: Verify APK matches existing release signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vocora-reference"
+          gh release download v1.8 --repo "$GITHUB_REPOSITORY" --pattern app-release.apk --dir "$RUNNER_TEMP/vocora-reference"
+          reference="$RUNNER_TEMP/vocora-reference/app-release.apk"
+          echo "eeff089ba5796c4cdf6c6f333520435ea150c76757a051efd91224b0473379a3  $reference" | sha256sum --check --status
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$signer"
+          fingerprint() {
+            "$signer" verify --print-certs "$1" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' | sort
+          }
+          old="$(fingerprint "$reference")"
+          new="$(fingerprint dist/vocora.apk)"
+          test -n "$old"
+          test "$old" = "$new"
+          jarsigner -verify dist/vocora.aab >/dev/null
+      - name: Publish signed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^[[:space:]]*versionName = "\([0-9][0-9.]*\)".*/\1/p' app/build.gradle.kts)"
+          test -n "$version"
+          tag="v$version"
+          # 기존 릴리즈 및 태그는 수정하거나 덮어쓰지 않는다.
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists: $tag"; exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Tag already exists: $tag"; exit 1
+          fi
+          gh release create "$tag" dist/vocora.apk dist/vocora.aab --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Vocora $version" --notes-file CHANGELOG.md --draft
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+      - name: Remove temporary signing files
+        if: always()
+        run: rm -f keystore.properties "$RUNNER_TEMP/vocora-signing.jks"
